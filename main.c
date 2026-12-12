@@ -28,7 +28,7 @@ struct def
     obj *body;
 };
 
-struct
+struct obj_s
 {
     enum obj_type type;
     union
@@ -37,7 +37,14 @@ struct
         struct var variable;
         struct def definition;
     };
-} obj_s;
+};
+
+typedef struct
+{
+    unsigned id;
+    char character;
+} variable_list_item;
+
 
 obj *parse_lambda(char *expression);
 obj *evaluate(obj *input);
@@ -83,8 +90,24 @@ int main()
 
 obj *parse_lambda(char *expression)
 {
+    variable_list_item variable_list[256]; //so technically any character even unprintable could be put into there
+    unsigned char minimum_variable_index = 0;
     unsigned length = strlen(expression);
-    for (int i = 0; i < length; i++)
+    unsigned iterator = 0;
+    obj *output_root = malloc(sizeof(obj));
+
+    while (iterator < length)
+    {
+        if (expression[iterator] == '\\')
+        {
+            output_root->type = definition;
+            variable_list[minimum_variable_index] = expression[iterator + 1];
+            output_root->definition.input_id = minimum_variable_id;
+            minimum_variable_id++;
+        }
+    }
+
+    return output_root;
 }
 
 void free_lambda(obj *input)
@@ -95,13 +118,13 @@ void free_lambda(obj *input)
     }
     else if (input->type == definition)
     {
-        free_lambda(input->body);
+        free_lambda(input->definition.body);
         free(input);
     }
     else if (input->type == application)
     {
-        free_lambda(input->input);
-        free_lambda(input->function);
+        free_lambda(input->application.input);
+        free_lambda(input->application.function);
         free(input);
     }
     else {printf("ERROR: input to free_lambda isn't a correct lambda expression.\n");}
