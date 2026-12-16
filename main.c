@@ -82,7 +82,7 @@ int main()
         {
             printf("Expression: ");
             fgets(expression, sizeof(expression), stdin);
-            expression[strlen(expression) - 1] = '\0';
+            expression[strcspn(expression, "\n")] = '\0';
             obj *parsed_expression = parse_lambda(expression, NULL, 0);
             if (parsed_expression == NULL)
             {
@@ -134,6 +134,10 @@ obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned 
             {
                 paranthesis_number--;
             }
+            if (paranthesis_number == 0)
+            {
+                break;
+            }
         }
     }
 
@@ -146,7 +150,7 @@ obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned 
         if (variable_list == NULL)
         {
             printf("ERROR parse_lambda: No variable list but variable put: Variable '%c' not defined.\n", expression[0]);
-            free(output);
+            free_lambda(output);
             return NULL;
         }
         output->type = variable;
@@ -162,7 +166,7 @@ obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned 
         if (output->variable.id == 0)
         {
             printf("ERROR parse_lambda: Variable '%c' not found\n", expression[0]);
-            free(output);
+            free_lambda(output);
             return NULL;
         }
         else
@@ -200,9 +204,9 @@ obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned 
         if ((output->application.function == NULL) || (output->application.input == NULL))
         {
             printf("ERROR parse_lambda: error messages above\n");
-            free(output->application.function);
-            free(output->application.input);
-            free(output);
+            free_lambda(output->application.function);
+            free_lambda(output->application.input);
+            free_lambda(output);
             return NULL;
         }
     }
@@ -212,25 +216,25 @@ obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned 
         if (length < 4)
         {
             printf("ERROR: parse_lambda: incorrect syntax with expression: \"%s\"\n", expression);
-            free(output);
+            free_lambda(output);
             return NULL;
         }
         else if (expression[2] != '.')
         {
             printf("ERROR: parse_lambda: No period to start definition with expression: \"%s\"\n", expression);
-            free(output);
+            free_lambda(output);
             return NULL;
         }
         output->type = definition;
         output->definition.input_id = minimum_variable_id;
 
-        variable_list_item *new_variable_list;
+        variable_list_item *new_variable_list = calloc(256, sizeof(variable_list_item));
 
-        if (variable_list == NULL)
+        if (variable_list != NULL)
         {
-            new_variable_list = calloc(256, sizeof(variable_list_item));
+            memcpy(new_variable_list, variable_list, 256 * sizeof(variable_list_item));
         }
-        else
+
         new_variable_list[minimum_variable_index].character = expression[1];
         new_variable_list[minimum_variable_index].id = minimum_variable_id;
         minimum_variable_id++;
@@ -240,22 +244,47 @@ obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned 
         if (output->definition.body == NULL)
         {
             printf("ERROR parse_lambda: Body of definition has incorrect syntax: error messages above\n");
-            free(output);
+            free_lambda(output);
             return NULL;
         }
     }
     else
     {
         printf("ERROR parse_lambda: Unparsable lambda expression: \"%s\"\n", expression);
-        free(output);
+        free_lambda(output);
         return NULL;
     }
 
     return output;
 }
 
+char *unparse_lambda(obj *expression, variable_list_item *variable_list, unsigned char minimum_variable_index)
+{
+    char *output;
+
+    if (expression->type == variable)
+    {
+        output = malloc(1);
+        for (int i = 0; i < minimum_variable_index; i++)
+        {
+            if (variable_list[i].id == expression->variable.id)
+            {
+                output[0] = variable_list[i].character;
+            }
+        }
+        printf("ERROR unparse_lambda: variable not defined\n");
+        free(output);
+        return NULL;
+    }
+}
+
 obj *copy_lambda(obj *source, variable_map_item *variable_map, unsigned minimum_variable_index)
 {
+    if (source == NULL)
+    {
+        printf("ERROR copy_lambda: source set to NULL\n");
+        return NULL;
+    }
     obj *output = malloc(sizeof(obj));
     output->type = source->type;
 
@@ -264,7 +293,7 @@ obj *copy_lambda(obj *source, variable_map_item *variable_map, unsigned minimum_
         if (variable_map == NULL)
         {
             printf("ERROR copy_lambda: No varible map\n");
-            free(output);
+            free_lambda(output);
             return NULL;
         }
         for (int i = 0; i < VARIABLE_MAP_LENGTH; i++)
@@ -276,7 +305,7 @@ obj *copy_lambda(obj *source, variable_map_item *variable_map, unsigned minimum_
             }
         }
         printf("ERROR copy_lambda: Variable not found!\n");
-        free(output);
+        free_lambda(output);
         return NULL;
     }
     else if (source->type == definition)
@@ -327,5 +356,5 @@ void free_lambda(obj *input)
         free_lambda(input->application.function);
         free(input);
     }
-    else {printf("ERROR free_lambda: input to free_lambda isn't a correct lambda expression.\n");}
+    else {free(input); printf("WARNING free_lambda: Incomplete expression given.\n");}
 }
