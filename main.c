@@ -64,6 +64,7 @@ char *unparse_lambda(obj *expression);
 void free_lambda(obj *input);
 
 unsigned minimum_variable_id = 1; //id of the next variable to be assigned id of 0 is error
+char variable_char_list[27] = "abcdxyzefghijklmnopqrstuvw";
 
 int main()
 {
@@ -264,17 +265,35 @@ char *unparse_lambda(obj *expression, variable_list_item *variable_list, unsigne
 
     if (expression->type == variable)
     {
-        output = malloc(1);
+        output = malloc(2);
+        output[1] = '\0';
+
         for (int i = 0; i < minimum_variable_index; i++)
         {
             if (variable_list[i].id == expression->variable.id)
             {
                 output[0] = variable_list[i].character;
+                return output;
             }
         }
         printf("ERROR unparse_lambda: variable not defined\n");
         free(output);
         return NULL;
+    }
+    else if (expression->type == definition)
+    {
+        char header[4] = "\\a.";
+        if (minimum_variable_index >= strlen(variable_char_list))
+        {
+            printf("ERROR unparse_lambda: too many variables\n"):
+            return NULL;
+        }
+
+        variable_list_item *new_variable_list = variable_list;
+        if (variable_list == NULL)
+        {
+            new_variable_list = calloc();
+        }
     }
 }
 
