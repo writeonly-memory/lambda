@@ -58,11 +58,12 @@ typedef struct
 
 
 obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned char minimum_variable_index);
-obj *evaluate(obj *input);
+obj *evaluate(obj *input); //makes a simplified copy of input
 obj *copy_lambda(obj *source, variable_map_item *variable_map, unsigned minimum_variable_index);
-char *unparse_lambda(obj *expression, variable_list_item *variable_list, unsigned char minimum_variable_index);
+char *unparse_lambda(obj *expression, variable_list_item *variable_list, unsigned char minimum_variable_index); //allocates string outputted
 void free_lambda(obj *input);
 void replace_variable_id(obj *expression, unsigned original_id, unsigned new_id); //modifies given expression
+void replace_variable(obj *expression, unsigned id, obj *new); //modifies given expression
 
 unsigned minimum_variable_id = 1; //id of the next variable to be assigned id of 0 is error
 char variable_char_list[] = "abcdxyzefghijklmnopqrstuvwABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -105,7 +106,7 @@ int main()
                 continue;
             }
 
-            obj *output = NULL;//evaluate(parsed_expression);
+            obj *output = evaluate(parsed_expression);
             char *unparsed_output = unparse_lambda(output, NULL, 0);
             printf("%s\n", unparsed_output);
             
@@ -462,14 +463,100 @@ obj *copy_lambda(obj *source, variable_map_item *variable_map, unsigned minimum_
     return output;
 }
 
+obj *evaluate(obj *input)
+{
+    obj *output = NULL;
+
+    if (input == NULL)
+    {
+        printf("ERROR evaluate: NULL obj given.\n");
+        return NULL;
+    }
+    if (input->type == application)
+    {
+        if (input->application.function->type == definition)
+        {
+            //beta-reducing time
+            output = copy_lambda(input->application.function->definition.body, NULL, 0);
+            replace_variable(output, input->application.function->definition.input_id, input->application.input);
+            obj *next_pass = evaluate(output);
+            free_lambda(output);
+            return next_pass;
+        }
+        else
+        {
+            output = malloc(sizeof(obj));
+
+            output->type = application;
+            output->application.function = evaluate(input->application.function);
+            output->application.input = evaluate(input->application.input);
+
+            if (output->application.function->type == definition)
+            {
+                obj *next_pass = evaluate(output);
+                free_lambda(output);
+                return next_pass;
+            }
+
+            return output;
+        }
+    }
+    else if (input->type == variable)
+    {
+        output = copy_lambda(input, NULL, 0);
+        return output;
+    }
+    else if (input->type == definition)
+    {
+        output = malloc(sizeof(obj));
+
+        output->type = definition;
+        output->definition.input_id = input->definition.input_id;
+        output->definition.body = evaluate(input->definition.body);
+
+        return output;
+    }
+    else
+    {
+        printf("ERROR evaluate: incomplete object given.\n");
+        return NULL;
+    }
+}
+
+void replace_variable(obj *expression, unsigned id, obj *new)
+{
+    if (expression == NULL)
+    {
+        printf("WARNING replace_variable: NULL object given\n");
+    }
+    else if (expression->type == variable)
+    {
+        if (expression->variable.id == id)
+        {
+            obj *new_copy = copy_lambda(new, NULL, 0);
+            memcpy(expression, new_copy, sizeof(obj));
+            free(new_copy);
+        }
+    }
+    else if (expression->type == definition)
+    {
+        replace_variable(expression->definition.body, id, new);
+    }
+    else if (expression->type == application)
+    {
+        replace_variable(expression->application.input, id, new);
+        replace_variable(expression->application.function, id, new);
+    }
+    else {printf("ERROR replace_variable: Incomplete expression given.\n");}
+}
+
 void replace_variable_id(obj *expression, unsigned original_id, unsigned new_id)
 {
     if (expression == NULL)
     {
         printf("WARNING replace_variable_id: NULL object given\n");
-        return;
     }
-    if (expression->type == variable)
+    else if (expression->type == variable)
     {
         if (expression->variable.id == original_id)
         {
@@ -493,9 +580,8 @@ void free_lambda(obj *input)
     if (input == NULL)
     {
         printf("WARNING free_lambda: NULL object attempted to be freed\n");
-        return;
     }
-    if (input->type == variable)
+    else if (input->type == variable)
     {
         free(input);
     }
