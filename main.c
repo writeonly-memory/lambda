@@ -60,11 +60,12 @@ typedef struct
 obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned char minimum_variable_index);
 obj *evaluate(obj *input);
 obj *copy_lambda(obj *source, variable_map_item *variable_map, unsigned minimum_variable_index);
-char *unparse_lambda(obj *expression);
+char *unparse_lambda(obj *expression, variable_list_item *variable_list, unsigned char minimum_variable_index);
 void free_lambda(obj *input);
+void replace_variable_id(obj *expression, unsigned original_id, unsigned new_id); //modifies given expression
 
 unsigned minimum_variable_id = 1; //id of the next variable to be assigned id of 0 is error
-char variable_char_list[27] = "abcdxyzefghijklmnopqrstuvw";
+char variable_char_list[] = "abcdxyzefghijklmnopqrstuvwABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 int main()
 {
@@ -79,6 +80,19 @@ int main()
         {
             printf("List of commands:\neval - takes in a lambda expression then gives the simplified output\ndef - defines a new shorthand for an expression\nlist - lists all shorthand expressions\nexit - exits the program\n");
         }
+        else if (strcmp(command, "test\n") == 0)
+        {
+            printf("Expression: ");
+            fgets(expression, sizeof(expression), stdin);
+            expression[strcspn(expression, "\n")] = '\0';
+            obj *parsed_expression = parse_lambda(expression, NULL, 0);
+
+            char *unparsed_output = unparse_lambda(parsed_expression, NULL, 0);
+            printf("%s\n", unparsed_output);
+            
+            free(unparsed_output);
+            free_lambda(parsed_expression);
+        }
         else if (strcmp(command, "eval\n") == 0)
         {
             printf("Expression: ");
@@ -91,8 +105,8 @@ int main()
                 continue;
             }
 
-            obj *output = evaluate(parsed_expression);
-            char *unparsed_output = unparse_lambda(output);
+            obj *output = NULL;//evaluate(parsed_expression);
+            char *unparsed_output = unparse_lambda(output, NULL, 0);
             printf("%s\n", unparsed_output);
             
             free(unparsed_output);
@@ -115,7 +129,7 @@ obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned 
 {
     unsigned length = strlen(expression);
     unsigned iterator = 0;
-    unsigned paranthesis_number = 0;
+    int paranthesis_number = 0;
     if (expression[0] == '(')
     {
         for (int i = 0; i < length; i++)
@@ -151,7 +165,7 @@ obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned 
         if (variable_list == NULL)
         {
             printf("ERROR parse_lambda: No variable list but variable put: Variable '%c' not defined.\n", expression[0]);
-            free_lambda(output);
+            free(output);
             return NULL;
         }
         output->type = variable;
@@ -167,7 +181,7 @@ obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned 
         if (output->variable.id == 0)
         {
             printf("ERROR parse_lambda: Variable '%c' not found\n", expression[0]);
-            free_lambda(output);
+            free(output);
             return NULL;
         }
         else
@@ -186,11 +200,24 @@ obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned 
                 break;
             case ')':
                 paranthesis_number--;
+                if (paranthesis_number < 0)
+                {
+                    printf("ERROR parse_lambda: too many closing parenthesis\n");
+                    free(output);
+                    return NULL;
+                }
                 break;
             case ' ':
                 if (paranthesis_number == 0) application_index = iterator;
                 break;
         }
+    }
+
+    if (paranthesis_number != 0)
+    {
+        printf("ERROR parse_lambda: too little closinh parenthesis\n");
+        free(output);
+        return NULL;
     }
 
     //if application
@@ -205,9 +232,7 @@ obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned 
         if ((output->application.function == NULL) || (output->application.input == NULL))
         {
             printf("ERROR parse_lambda: error messages above\n");
-            free_lambda(output->application.function);
-            free_lambda(output->application.input);
-            free_lambda(output);
+            free_lambda(output); //recurses anyway
             return NULL;
         }
     }
@@ -217,13 +242,13 @@ obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned 
         if (length < 4)
         {
             printf("ERROR: parse_lambda: incorrect syntax with expression: \"%s\"\n", expression);
-            free_lambda(output);
+            free(output);
             return NULL;
         }
         else if (expression[2] != '.')
         {
             printf("ERROR: parse_lambda: No period to start definition with expression: \"%s\"\n", expression);
-            free_lambda(output);
+            free(output);
             return NULL;
         }
         output->type = definition;
@@ -245,14 +270,14 @@ obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned 
         if (output->definition.body == NULL)
         {
             printf("ERROR parse_lambda: Body of definition has incorrect syntax: error messages above\n");
-            free_lambda(output);
+            free(output);
             return NULL;
         }
     }
     else
     {
         printf("ERROR parse_lambda: Unparsable lambda expression: \"%s\"\n", expression);
-        free_lambda(output);
+        free(output);
         return NULL;
     }
 
@@ -285,15 +310,88 @@ char *unparse_lambda(obj *expression, variable_list_item *variable_list, unsigne
         char header[4] = "\\a.";
         if (minimum_variable_index >= strlen(variable_char_list))
         {
-            printf("ERROR unparse_lambda: too many variables\n"):
+            printf("ERROR unparse_lambda: too many variables\n");
             return NULL;
         }
 
-        variable_list_item *new_variable_list = variable_list;
-        if (variable_list == NULL)
+        variable_list_item new_variable_list[256];
+        if (variable_list != NULL)
         {
-            new_variable_list = calloc();
+            memcpy(new_variable_list, variable_list, 256 * sizeof(variable_list_item));
         }
+        else
+        {
+            memset(new_variable_list, 0, 256 * sizeof(variable_list_item));
+        }
+
+        new_variable_list[minimum_variable_index].character = variable_char_list[minimum_variable_index];
+        new_variable_list[minimum_variable_index].id = expression->definition.input_id;
+        header[1] = variable_char_list[minimum_variable_index];
+
+        char *body = unparse_lambda(expression->definition.body, new_variable_list, minimum_variable_index + 1);
+
+        if (body == NULL)
+        {
+            printf("ERROR unparse_lambda: recursive failure\n");
+            return NULL;
+        }
+
+        output = malloc(strlen(body) + 6); //NULL terminator and 3 characters of header and 2 parenthesis maybe
+        strcpy(output, header);
+        if ((expression->definition.body->type == variable) || (expression->definition.body->type == definition))
+        {
+            strcat(output, body);
+        }
+        else
+        {
+            strcat(output, "(");
+            strcat(output, body);
+            strcat(output, ")");
+        }
+
+        free(body);
+
+        return output;
+    }
+    else if (expression->type == application)
+    {
+        char *function_half = unparse_lambda(expression->application.function, variable_list, minimum_variable_index);
+        char *input_half = unparse_lambda(expression->application.input, variable_list, minimum_variable_index);
+
+        if ((function_half == NULL) || (input_half == NULL))\
+        {
+            free(function_half);
+            free(input_half);
+
+            printf("ERROR unparse_lambda: recursive error\n");
+            return NULL;
+        }
+
+        if (expression->application.input->type == application)
+        {
+            output = malloc(strlen(function_half) + strlen(input_half) + 4); //extra space for NULL, space and parenthesis
+            strcpy(output, function_half);
+            strcat(output, " (");
+            strcat(output, input_half);
+            strcat(output, ")");
+        }
+        else
+        {
+            output = malloc(strlen(function_half) + strlen(input_half) + 2); //space and NULL
+            strcpy(output, function_half);
+            strcat(output, " ");
+            strcat(output, input_half);
+        }
+
+        free(function_half);
+        free(input_half);
+
+        return output;
+    }
+    else
+    {
+        printf("ERROR unparse_lambda: corrupted type information\n");
+        return NULL;
     }
 }
 
@@ -309,23 +407,20 @@ obj *copy_lambda(obj *source, variable_map_item *variable_map, unsigned minimum_
 
     if (source->type == variable)
     {
-        if (variable_map == NULL)
+        output->variable.id = source->variable.id;
+        if (variable_map != NULL)
         {
-            printf("ERROR copy_lambda: No varible map\n");
-            free_lambda(output);
-            return NULL;
-        }
-        for (int i = 0; i < VARIABLE_MAP_LENGTH; i++)
-        {
-            if (variable_map[i].original_id == source->variable.id)
+            for (int i = 0; i < VARIABLE_MAP_LENGTH; i++)
             {
-                output->variable.id = variable_map[i].new_id;
-                return output;
+                if (variable_map[i].original_id == source->variable.id)
+                {
+                    output->variable.id = variable_map[i].new_id;
+                    break;
+                }
             }
         }
-        printf("ERROR copy_lambda: Variable not found!\n");
-        free_lambda(output);
-        return NULL;
+
+        return output;
     }
     else if (source->type == definition)
     {
@@ -343,14 +438,54 @@ obj *copy_lambda(obj *source, variable_map_item *variable_map, unsigned minimum_
         new_variable_map[minimum_variable_index].original_id = source->definition.input_id;
         minimum_variable_id++;
         output->definition.body = copy_lambda(source->definition.body, new_variable_map, minimum_variable_index + 1);
+
+        if (output->definition.body == NULL)
+        {
+            printf("ERROR copy_lambda: recursive failure\n");
+            free(output);
+            return NULL;
+        }
     }
     else if (source->type == application)
     {
         output->application.input = copy_lambda(source->application.input, variable_map, minimum_variable_index);
         output->application.function = copy_lambda(source->application.function, variable_map, minimum_variable_index);
+    
+        if ((output->application.input == NULL) || (output->application.function == NULL))
+        {
+            free_lambda(output);
+            printf("ERROR copy_lambda: recursive failure\n");
+            return NULL;
+        }
     }
 
     return output;
+}
+
+void replace_variable_id(obj *expression, unsigned original_id, unsigned new_id)
+{
+    if (expression == NULL)
+    {
+        printf("WARNING replace_variable_id: NULL object given\n");
+        return;
+    }
+    if (expression->type == variable)
+    {
+        if (expression->variable.id == original_id)
+        {
+            expression->variable.id = new_id;
+        }
+    }
+    else if (expression->type == definition)
+    {
+        replace_variable_id(expression->definition.body, original_id, new_id);
+    }
+    else if (expression->type == application)
+    {
+        replace_variable_id(expression->application.input, original_id, new_id);
+        replace_variable_id(expression->application.function, original_id, new_id);
+    }
+    else {printf("ERROR replace_variable_id: Incomplete expression given.\n");}
 }
 
 void free_lambda(obj *input)
