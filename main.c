@@ -5,6 +5,7 @@
 
 #define EXPRESSION_LENGTH 256
 #define VARIABLE_MAP_LENGTH 256
+#define MAX_SHORTCUT_NAME_LENGTH 64
 
 typedef struct obj_s obj;
 
@@ -55,6 +56,12 @@ typedef struct
     unsigned new_id;
 } variable_map_item;
 
+typedef struct
+{
+    obj *expression;
+    char string[MAX_SHORTCUT_NAME_LENGTH];
+} shortcut_item;
+
 
 
 obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned char minimum_variable_index);
@@ -67,11 +74,14 @@ void replace_variable(obj *expression, unsigned id, obj *new); //modifies given 
 
 unsigned minimum_variable_id = 1; //id of the next variable to be assigned id of 0 is error
 char variable_char_list[] = "abcdxyzefghijklmnopqrstuvwABCDEFGHIJKLMNOPQRSTUVWXYZ";
+shortcut_item shortcut_list[64];
+unsigned char minimum_shortcut_id = 0;
 
 int main()
 {
     char command[64];
     char expression[EXPRESSION_LENGTH];
+    memset(shortcut_list, 0, 64 * sizeof(shortcut_item));
 
     while (1)
     {
@@ -114,6 +124,37 @@ int main()
             free_lambda(parsed_expression);
             free_lambda(output);
         }
+        else if (strcmp(command, "def\n") == 0)
+        {
+            if (minimum_shortcut_id > 63)
+            {
+                printf("Too many shortcuts already in place. Please exit then reopen to add another shortcut\n");
+                continue;
+            }
+            printf("Shortcuts cannot contain \\ or whitespace\nShortcut name: ");
+            fgets(shortcut_list[minimum_shortcut_id].string, MAX_SHORTCUT_NAME_LENGTH, stdin);
+            shortcut_list[minimum_shortcut_id].string[strcspn(shortcut_list[minimum_shortcut_id].string, "\n")] = '\0';
+
+            printf("Expression: ");
+            fgets(expression, sizeof(expression), stdin);
+            expression[strcspn(expression, "\n")] = '\0';
+
+            obj *parsed_expression = parse_lambda(expression, NULL, 0);
+            shortcut_list[minimum_shortcut_id].expression = parsed_expression;
+
+            minimum_shortcut_id++;
+        }
+        else if (strcmp(command, "list\n") == 0)
+        {
+            char *unparsed_expression;
+            printf("Current shortcuts:\n\n");
+            for (unsigned index = 0; index < minimum_shortcut_id; index++)
+            {
+                unparsed_expression = unparse_lambda(shortcut_list[index].expression, NULL, 0);
+                printf("%s:\t%s\n", shortcut_list[index].string, unparsed_expression);
+                free(unparsed_expression);
+            }
+        }
         else if (strcmp(command, "exit\n") == 0)
         {
             break;
@@ -122,6 +163,11 @@ int main()
         {
             printf("Command not found: try \"help\" for a list of commands\n");
         }
+    }
+
+    for (unsigned index = 0; index < minimum_shortcut_id; index++)
+    {
+        free_lambda(shortcut_list[index].expression);
     }
     return 0;
 }
@@ -277,8 +323,16 @@ obj *parse_lambda(char *expression, variable_list_item *variable_list, unsigned 
     }
     else
     {
-        printf("ERROR parse_lambda: Unparsable lambda expression: \"%s\"\n", expression);
         free(output);
+        for (unsigned i = 0; i < minimum_shortcut_id; i++)
+        {
+            if (strcmp(shortcut_list[i].string, expression) == 0)
+            {
+                output = copy_lambda(shortcut_list[i].expression, NULL, 0);
+                return output;
+            }
+        }
+        printf("ERROR parse_lambda: shortcut \"%s\" not found\n", expression);
         return NULL;
     }
 
